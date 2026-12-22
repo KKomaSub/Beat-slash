@@ -1,4 +1,4 @@
-import type { Lobby } from './rules';
+import type { Lobby, Input } from './rules';
 export class Online {
   private key = crypto.randomUUID();
   private ws?: WebSocket;
@@ -8,13 +8,12 @@ export class Online {
   private keep = 0;
   private delta = 0;
   private latency = Infinity;
-  private sent = '';
-  private final = false;
+  private pending: Input[] = [];
   state?: Lobby;
   constructor(
     private nick: string,
     private code: string,
-    private song: number,
+
     private diff: number,
     private update: (l: Lobby) => void,
     private error: (message: string, fatal: boolean) => void,
@@ -34,7 +33,7 @@ export class Online {
     const ping = () => this.send('clock', { t: performance.now() });
     ws.onopen = () => {
       clearTimeout(this.timeout);
-      this.send('enter', { key: this.key, name: this.nick, song: this.song, diff: this.diff });
+      this.send('enter', { key: this.key, name: this.nick, v: 2, diff: this.diff });
       ping();
       window.setTimeout(ping, 220);
       window.setTimeout(ping, 580);
@@ -63,13 +62,14 @@ export class Online {
       if (returned) this.recovering(false);
       this.tries = 0;
       if (this.state && m.round !== this.state.round) {
-        this.sent = '';
-        this.final = false;
+        this.pending = [];
       }
       this.state = m;
       this.code = m.code;
-      if (returned && m.start && (this.sent || this.final))
-        this.send('play', { marks: this.sent, final: this.final });
+      const mine = m.players.find((p: { id: string }) => p.id === m.me);
+      if (mine) this.pending = this.pending.filter((ev) => ev.n >= mine.n);
+      if (returned && m.start && this.pending.length)
+        this.send('input', { events: this.pending.slice(-20) });
       this.update(m);
     };
     ws.onerror = () => {};
@@ -94,11 +94,10 @@ export class Online {
     if (this.ws?.readyState === 1 && !this.stopped)
       this.ws.send(JSON.stringify({ op, ...data, round: this.state?.round }));
   }
-  report(marks: string, final: boolean) {
-    if (marks === this.sent && this.final === final) return;
-    this.sent = marks;
-    this.final = final;
-    this.send('play', { marks, final });
+  report(event: Input) {
+    this.pending.push(event);
+    if (this.pending.length > 20) this.pending.shift();
+    this.send('input', { events: [event] });
   }
   close() {
     this.send('leave');

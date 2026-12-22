@@ -16,29 +16,32 @@ import {
   LoaderCircle,
   LogOut,
   Hand,
-  Music2,
+  Shield,
+  Zap,
+  Swords,
   Volume2,
   Vibrate,
   Monitor,
   Maximize2,
-  Clock3,
   AudioLines,
 } from 'lucide-react';
 import {
-  tracks,
   seasons,
   levels,
-  accuracy,
+  wave,
+  ranked,
+  statPlayer,
+  totalTime,
   season,
   southern,
   type Stats,
   type Lobby,
-  type Participant,
 } from './rules';
-import { defaults, audio, initGifts, type Options } from './sound';
+import { defaults, audio, initArt, type Options } from './sound';
 import { Stage, type Run } from './stage';
-import { Menu, Header, Floaters, LevelPicker, Songs, Themes, Track, Bars, Modal, Cover } from './menu';
+import { Menu, Header, Floaters, Themes, Bars, Modal } from './menu';
 import { Online } from './net';
+import { split } from './controls';
 import './style.css';
 
 function read<T>(key: string, alt: T): T {
@@ -60,21 +63,34 @@ const roomParam = new URL(location.href).searchParams.get('room') || '';
 function link(room: string) {
   return location.origin + '/?room=' + room;
 }
-const calc = (s: Stats) =>
-  accuracy(s) === 100
-    ? 'S+'
-    : accuracy(s) >= 95
-      ? 'S'
-      : accuracy(s) >= 85
-        ? 'A'
-        : accuracy(s) >= 70
-          ? 'B'
-          : accuracy(s) >= 50
-            ? 'C'
-            : 'D';
-const key = (song: number, diff: number) => song + '-' + diff;
-const ranked = (a: Participant, b: Participant) =>
-  Number(a.left && !a.done) - Number(b.left && !b.done) || b.score - a.score || b.best - a.best;
+function Details({ s }: { s: Stats }) {
+  return (
+    <>
+      <div className="gradeRow">
+        <b>{fmt(s.score)}점</b>
+      </div>
+      <div className="numbers">
+        <span>
+          생존 시간<b>{totalTime(s.death)}</b>
+        </span>
+        <span>
+          웨이브<b>{wave(Math.max(0, s.n - 1))}</b>
+        </span>
+      </div>
+      <div className="counts">
+        <div>
+          처치<b>{s.kills}</b>
+        </div>
+        <div>
+          퍼펙트<b>{s.perfect}</b>
+        </div>
+        <div>
+          최대 콤보<b>{s.best}</b>
+        </div>
+      </div>
+    </>
+  );
+}
 function Choices({ items, value, pick }: { items: string[]; value: number; pick: (n: number) => void }) {
   return (
     <div className="choices">
@@ -105,12 +121,10 @@ function App() {
     motion: !matchMedia('(prefers-reduced-motion: reduce)').matches,
     ...read('options', {}),
   }));
-  const [trackId, setSong] = useState(() => read<number>('song', -1)),
-    [diff, setDiff] = useState(() => read<number>('diff', 1));
+  const [diff, setDiff] = useState(() => read<number>('diff', 1));
   const [locked, setLocked] = useState(() => read('season', -1)),
     [current, setCurrent] = useState(() => season(month(), localeSouth()));
   const theme = locked === -1 ? current : locked;
-  const song = tracks[trackId] ? trackId : [0, 1, 1, 2][theme];
   const [view, setView] = useState(/^\d{6}$/.test(roomParam) ? 'online' : '');
   const [active, setActive] = useState<Run | null>(null),
     [busy, setBusy] = useState(''),
@@ -119,7 +133,7 @@ function App() {
     [opposed, setOpposed] = useState(false);
   const [code, putCode] = useState(roomParam.replace(/\D/g, '').slice(0, 6)),
     [nick, setNick] = useState(() => read('nick', ''));
-  const [scores, setScores] = useState<Record<string, Stats>>(() => read('scores', {})),
+  const [scores, setScores] = useState<Record<string, Stats>>(() => read('survival-bests', {})),
     [rec, setRec] = useState(diff);
   const [res, setRes] = useState<Stats[]>([]),
     [record, setRecord] = useState(false);
@@ -134,7 +148,9 @@ function App() {
     loaded = useRef(0);
   const [ratio, setRatio] = useState(innerWidth / innerHeight);
   const landscape = ratio >= (num === 3 ? 1.45 : 1);
-  const audioBuff = useRef<AudioBuffer | null>(null);
+  useEffect(() => {
+    void initArt(theme).catch(() => {});
+  }, [theme]);
   const player = room?.players.find((p) => p.id === room.me),
     host = !!room && room.host === room.me;
   const sorted = room ? [...room.players].sort(ranked) : [];
@@ -170,26 +186,18 @@ function App() {
       })
       .catch(() => {});
     const timer = setInterval(update, 60000);
-    const load = window.setTimeout(() => {
-      void initGifts().catch(() => {});
-    }, 500);
     const leaving = () => {
       socket.current?.close();
     };
     const clicked = (e: MouseEvent) => {
       if ((e.target as HTMLElement).closest('button') && !audio.prefs.mute) {
-        audio
-          .unlock()
-          .then(() => {
-            if (!stage.current) audio.hit(4);
-          })
-          .catch(() => {});
+        audio.unlock();
+        if (!stage.current) audio.play('ui');
       }
     };
     window.addEventListener('click', clicked, true);
     window.addEventListener('pagehide', leaving);
     return () => {
-      clearTimeout(load);
       clearInterval(timer);
       window.removeEventListener('pagehide', leaving);
       window.removeEventListener('click', clicked, true);
@@ -206,13 +214,13 @@ function App() {
     socket.current = null;
     setReconn(false);
     started.current = loaded.current = 0;
-    audioBuff.current = null;
+
     setRoom(null);
     setBusy('');
     setActive(null);
     setRes([]);
     go('');
-    audio.stop();
+
     if (location.search) history.replaceState(null, '', location.pathname);
   }
   function pause() {
@@ -223,7 +231,7 @@ function App() {
       setView('pause');
     }
   }
-  function start(run: Run, buf: AudioBuffer) {
+  function start(run: Run) {
     if (!mount.current) return;
     stage.current?.stop();
     stage.current = null;
@@ -237,38 +245,31 @@ function App() {
       setRecord(false);
       setView('result');
       if (!run.online && run.count === 1) {
-        const k = key(run.song, run.diff),
+        const k = String(run.diff),
           s = list[0];
-        const all = read<Record<string, Stats>>('scores', {});
+        const all = read<Record<string, Stats>>('survival-bests', {});
         if (s.score > 0 && s.score > (all[k]?.score || 0)) {
           all[k] = s;
-          save('scores', all);
+          save('survival-bests', all);
           setScores(all);
           setRecord(true);
         }
       }
-      if (list.some((s) => s.score > 0)) {
-        audio.hit(5);
-        audio.hit(5, 9, 0.12);
-        audio.hit(5, 18, 0.23);
-      }
+      if (list.some((s) => s.score > 0)) audio.play('wave');
     };
-    stage.current = new Stage(mount.current, run, buf, finish, pause, (m, f) =>
-      socket.current?.report(m, f),
-    );
+    stage.current = new Stage(mount.current, run, finish, pause, (m) => socket.current?.report(m));
   }
   async function prepare(count: number) {
     const id = ++loading.current;
-    setBusy('곡 불러오는 중');
+    setBusy('준비 중');
+    audio.unlock();
     try {
-      await audio.unlock();
-      if (loading.current !== id) return;
-      const [buf] = await Promise.all([audio.load(song), initGifts()]);
-      if (loading.current === id) start({ song, diff, count, opposed, online: false }, buf);
+      await initArt(theme);
+      if (loading.current === id) start({ theme, diff, count, opposed, online: false });
     } catch {
       if (loading.current === id) {
         setBusy('');
-        notify('곡을 불러오지 못했습니다. 다시 시도하세요');
+        notify('그림을 불러오지 못했습니다. 다시 시도하세요');
       }
     }
   }
@@ -283,12 +284,12 @@ function App() {
     const id = ++loading.current;
     started.current = loaded.current = 0;
     try {
-      await audio.unlock();
+      audio.unlock();
+      await initArt(theme);
       if (loading.current !== id) return;
       const client = new Online(
         name,
         newRoom ? '' : code,
-        song,
         diff,
         changed,
         (message, fatal) => {
@@ -302,7 +303,7 @@ function App() {
         setReconn,
       );
       socket.current = client;
-      async function changed(l: Lobby) {
+      function changed(l: Lobby) {
         if (client !== socket.current) return;
         setRoom(l);
         setBusy('');
@@ -318,25 +319,13 @@ function App() {
         }
         if (l.round !== loaded.current) {
           loaded.current = l.round;
-          try {
-            const [buf] = await Promise.all([audio.load(l.song), initGifts()]);
-            if (socket.current !== client || l.round !== loaded.current) return;
-            audioBuff.current = buf;
-            client.send('ready', { value: true });
-          } catch {
-            if (socket.current === client) {
-              exit();
-              notify('곡을 불러오지 못했습니다');
-            }
-          }
+          client.send('ready', { value: true });
         }
-        if (l.start && started.current !== l.round && audioBuff.current && socket.current === client) {
+        if (l.start && started.current !== l.round && socket.current === client) {
           started.current = l.round;
-          start(
-            { song: l.song, diff: l.diff, online: true, opposed: false, count: 1, start: client.start },
-            audioBuff.current,
-          );
+          start({ theme, diff: l.diff, online: true, opposed: false, count: 1, start: client.start });
         }
+        if (l.start) stage.current?.sync(l);
       }
     } catch {
       setBusy('');
@@ -352,7 +341,8 @@ function App() {
       return;
     }
     if (view === 'pause') {
-      audio.unlock().then(() => stage.current?.resume());
+      audio.unlock();
+      stage.current?.resume();
       go('');
       return;
     }
@@ -398,23 +388,19 @@ function App() {
       <Toggle label={s} value={pref[k]} toggle={() => settings({ [k]: !pref[k] })} />
     </div>
   );
-  const volume = (k: 'music' | 'fx' | 'offset', s: string, icon: React.ReactNode) => (
+  const volume = (
     <label className="setting">
-      {icon}
-      {s}
+      <Volume2 />
+      효과음
       <input
         type="range"
-        aria-label={s}
-        min={k === 'offset' ? -200 : 0}
-        max={k === 'offset' ? 200 : 100}
-        step={k === 'offset' ? 5 : 1}
-        value={pref[k]}
-        onChange={(e) => settings({ [k]: +e.target.value, ...(k === 'offset' ? {} : { mute: false }) })}
+        aria-label="효과음"
+        min={0}
+        max={100}
+        value={pref.fx}
+        onChange={(e) => settings({ fx: +e.target.value, mute: false })}
       />
-      <small>
-        {pref[k]}
-        {k === 'offset' ? 'ms' : '%'}
-      </small>
+      <small>{pref.fx}%</small>
     </label>
   );
   const modal = (name: string, inner: React.ReactNode, small = false) => (
@@ -422,18 +408,7 @@ function App() {
       {inner}
     </Modal>
   );
-  const localResults = res
-    .map((s, i) => ({
-      name: 'P' + (i + 1),
-      score: s.score,
-      best: s.best,
-      acc: accuracy(s),
-      left: false,
-      done: true,
-      ready: true,
-      id: String(i),
-    }))
-    .sort(ranked);
+  const localResults = res.map(statPlayer).sort(ranked);
   const sheet = () => {
     if (busy)
       return modal(
@@ -444,32 +419,6 @@ function App() {
         true,
       );
     switch (view) {
-      case 'song':
-        return modal(
-          '곡 선택',
-          <Songs
-            song={song}
-            notify={notify}
-            pick={(n) => {
-              setSong(n);
-              save('song', n);
-              go('');
-            }}
-          />,
-        );
-      case 'diff':
-        return modal(
-          '난이도',
-          <LevelPicker
-            diff={diff}
-            pick={(n) => {
-              setDiff(n);
-              save('diff', n);
-              go('');
-            }}
-          />,
-          true,
-        );
       case 'theme':
         return modal(
           '계절 테마',
@@ -487,9 +436,7 @@ function App() {
         return modal(
           '설정',
           <>
-            {volume('music', '음악', <Music2 />)}
-            {volume('fx', '효과음', <Volume2 />)}
-            {volume('offset', '판정 보정', <Clock3 />)}
+            {volume}
             {option('vibrate', '타격 진동', <Vibrate />)}
             {option('motion', '화면 흔들림', <AudioLines />)}
             {option('lite', '저사양 모드', <Monitor />)}
@@ -516,42 +463,42 @@ function App() {
           '내 최고 기록',
           <>
             <Choices items={levels} value={rec} pick={setRec} />
-            <div className="list record">
-              {tracks.map((s, i) => {
-                const best = scores[key(i, rec)];
-                return (
-                  <div key={i} className="pick">
-                    <Cover song={i} />
-                    <div className="trackinfo">
-                      <strong>{s.name}</strong>
-                      <small>{best ? fmt(best.score) + '점' : '기록 없음'}</small>
-                    </div>
-                    {best && <em className="medal">{calc(best)}</em>}
-                  </div>
-                );
-              })}
-            </div>
+            {scores[rec] ? <Details s={scores[rec]} /> : <div className="waiting">기록 없음</div>}
           </>,
         );
       case 'help':
         return modal(
           '게임 방법',
           <>
-            <div className="demo">
+            <div
+              className="demo"
+              style={{
+                backgroundImage:
+                  'linear-gradient(#0625645a,#081c5050),url(/art/' + seasons[theme] + '.webp)',
+              }}
+            >
               <span />
-              <img src="/art/gift0.webp" alt="" />
-              <i />
+              <img src={'/art/slime' + theme + '.webp'} alt="" />
               <Hand />
             </div>
             <div className="how">
-              <b>선물이 빛나는 선에 닿으면</b> 손가락이나 마우스로 베세요. 연결된 두 선물은 한 번에 벨 수
-              있어요.
+              슬라임이 <b>금빛 선</b>에 닿을 때 화면을 누르세요. 너무 일찍 베거나 놓치면 하트가 하나
+              줄어요.
             </div>
             <div className="shortcut">
-              <span>키보드</span>
-              {['D', 'F', 'J', 'K'].map((i) => (
-                <kbd key={i}>{i}</kbd>
-              ))}
+              <Swords />
+              <span>베기</span>
+              <kbd>Space</kbd>
+            </div>
+            <div className="shortcut">
+              <Shield />
+              <span>한 번 막기</span>
+              <kbd>S</kbd>
+            </div>
+            <div className="shortcut">
+              <Zap />
+              <span>세 마리 처치</span>
+              <kbd>D</kbd>
             </div>
             <button className="action" onClick={closeSheet}>
               확인
@@ -566,7 +513,7 @@ function App() {
               <div className="badge">
                 <Globe2 />
               </div>
-              <div className="trackinfo">
+              <div className="itemInfo">
                 <strong>온라인 대결</strong>
                 <small>2~4인</small>
               </div>
@@ -576,7 +523,7 @@ function App() {
               <div className="badge purple">
                 <Smartphone />
               </div>
-              <div className="trackinfo">
+              <div className="itemInfo">
                 <strong>화면 분할</strong>
                 <small>한 기기에서 2~4인</small>
               </div>
@@ -669,8 +616,8 @@ function App() {
                   초대 링크
                 </button>
               </div>
-              <div className="pick track">
-                <Track song={room.song} />
+              <div className="pick match">
+                <span>생존 대결</span>
                 <Bars diff={room.diff} />
                 {levels[room.diff]}
               </div>
@@ -695,7 +642,7 @@ function App() {
               ) : (
                 <button
                   className="action alt"
-                  disabled={!audioBuff.current}
+                  disabled={loaded.current !== room.round}
                   onClick={() => socket.current?.send('ready', { value: !player?.ready })}
                 >
                   {player?.ready ? '준비 취소' : '준비'}
@@ -743,68 +690,30 @@ function App() {
         if (!s || !active) return null;
         const single = !active.online && active.count === 1;
         const list = active.online ? sorted : localResults;
-        const pending = active.online && !room?.finished;
-        const shared =
-          list.length > 1 &&
-          list[0].score === list[1].score &&
-          list[0].best === list[1].best &&
-          !list[1].left;
-        const title = single
-          ? record
-            ? '최고 기록'
-            : s.hit[0] === 0
-              ? '풀 콤보'
-              : '플레이 결과'
-          : pending
-            ? '점수 집계 중'
-            : shared
-              ? '공동 우승'
-              : '대결 결과';
+        const shared = list.length > 1 && ranked(list[0], list[1]) === 0;
+        const title = single ? (record ? '최고 기록' : '게임 오버') : shared ? '공동 우승' : '대결 결과';
         return modal(
           title,
           <>
             <div className="caption">
-              {tracks[active.song].name}
               <Bars diff={active.diff} />
               {levels[active.diff]}
             </div>
             {single ? (
-              <>
-                <div className="gradeRow">
-                  <em className="medal">{calc(s)}</em>
-                  <b>{fmt(s.score)}</b>
-                </div>
-                <div className="numbers">
-                  <span>
-                    정확도<b>{accuracy(s)}%</b>
-                  </span>
-                  <span>
-                    최대 콤보<b>{s.best}</b>
-                  </span>
-                </div>
-                <div className="counts">
-                  {['PERFECT', 'GREAT', 'GOOD', 'MISS'].map((v, i) => (
-                    <div key={v}>
-                      {v}
-                      <b>{s.hit[3 - i]}</b>
-                    </div>
-                  ))}
-                </div>
-              </>
+              <Details s={s} />
             ) : (
               <div className="list ranks">
                 {list.map((p, i) => {
-                  const first =
-                    (!p.left || p.done) && p.score === list[0].score && p.best === list[0].best;
+                  const first = ranked(p, list[0]) === 0 && (!p.left || !p.hearts);
                   return (
-                    <div key={p.id} className={'pick ' + (first && !pending ? 'winner' : '')}>
-                      {first && !pending ? <Trophy /> : <b>{i + 1}</b>}
-                      <div className="trackinfo">
+                    <div key={p.id} className={'pick ' + (first ? 'winner' : '')}>
+                      {first ? <Trophy /> : <b>{i + 1}</b>}
+                      <div className="itemInfo">
                         <strong>
                           {p.name}
                           {p.id === room?.me ? ' (나)' : ''}
                         </strong>
-                        <small>{p.left && !p.done ? '퇴장' : p.acc + '%  /  ' + p.best + ' 콤보'}</small>
+                        <small>{p.left && p.hearts ? '퇴장' : totalTime(p.death) + ' 생존'}</small>
                       </div>
                       <b>{fmt(p.score)}</b>
                     </div>
@@ -823,11 +732,7 @@ function App() {
                   다시 하기
                 </button>
               ) : host ? (
-                <button
-                  className="action"
-                  disabled={pending}
-                  onClick={() => socket.current?.send('again')}
-                >
+                <button className="action" onClick={() => socket.current?.send('again')}>
                   다시 대결
                 </button>
               ) : (
@@ -841,20 +746,55 @@ function App() {
   };
   return (
     <main
-      className={'app ' + seasons[theme] + (active ? ' running' : '') + (pref.motion ? '' : ' still')}
+      className={
+        'app ' +
+        seasons[active?.theme ?? theme] +
+        (active ? ' running' : '') +
+        (active?.online ? ' network' : '') +
+        (pref.motion ? '' : ' still')
+      }
     >
-      <div className="sky" style={{ backgroundImage: 'url(/art/' + seasons[theme] + '.webp)' }} />
+      {active && active.count > 1 ? (
+        split(ratio, 1, active.count, active.opposed).map((z, i) => (
+          <div
+            className="sky pane"
+            key={i}
+            style={{
+              backgroundImage: 'url(/art/' + seasons[active.theme] + '.webp)',
+              left: (100 * z.x) / ratio + '%',
+              top: z.y * 100 + '%',
+              width: (100 * z.w) / ratio + '%',
+              height: z.h * 100 + '%',
+              transform: z.flip ? 'rotate(180deg)' : '',
+            }}
+          />
+        ))
+      ) : (
+        <div
+          className="sky"
+          style={{ backgroundImage: 'url(/art/' + seasons[active?.theme ?? theme] + '.webp)' }}
+        />
+      )}
       {!active && (
         <>
           {!pref.lite && <Floaters theme={theme} />}
           <Header theme={theme} go={go} mute={pref.mute} toggle={() => settings({ mute: !pref.mute })} />
-          <Menu song={song} diff={diff} go={go} solo={() => prepare(1)} />
+          <Menu
+            theme={theme}
+            pick={(d) => {
+              setDiff(d);
+              save('diff', d);
+            }}
+            diff={diff}
+            go={go}
+            solo={() => prepare(1)}
+          />
         </>
       )}
-      <canvas ref={mount} className="game" aria-label="리듬 베기 게임" />
+      <canvas ref={mount} className="game" aria-label="슬라임 베기 게임" />
       {active && !res.length && (
         <button
-          className={'pause glass round ' + (active.online ? 'quit' : '')}
+          className={'pause glass round ' + (active.online ? 'quit' : active.count > 1 ? 'multi' : '')}
           aria-label={active.online ? '대결 나가기' : '일시 정지'}
           onClick={pause}
         >
@@ -866,7 +806,7 @@ function App() {
           {sorted.map((p) => (
             <div key={p.id} className={p.id === room?.me ? 'me' : ''}>
               <span>{p.name}</span>
-              <b>{p.left ? '퇴장' : fmt(p.score)}</b>
+              <b>{p.left ? '퇴장' : p.hearts ? '♥'.repeat(p.hearts) : '탈락'}</b>
             </div>
           ))}
         </div>

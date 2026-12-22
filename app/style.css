@@ -334,28 +334,14 @@ nav {
   border: 2px solid #81cfffbb;
   height: clamp(80px, 9.9vh, 108px);
 }
-.trackpick,
-.diffpick,
-.songselect {
-  text-align: left;
-  display: flex;
-  gap: clamp(11px, 1.6vh, 21px);
-  padding: 0 clamp(10px, 1.3vh, 17px);
-}
-.trackpick {
-  flex: 1;
-  justify-content: flex-start;
-  min-width: 0;
-  padding-right: 4%;
-}
-.trackinfo {
+.itemInfo {
   display: flex;
   flex-direction: column;
   gap: 6px;
   align-items: flex-start;
   min-width: 0;
 }
-.trackinfo strong {
+.itemInfo strong {
   font-size: clamp(21px, 2.63vh, 29px);
   font-family: Arial, var(--ui);
   font-weight: 900;
@@ -363,8 +349,7 @@ nav {
   letter-spacing: -0.03em;
   white-space: nowrap;
 }
-.trackinfo small,
-.meta {
+.itemInfo small {
   font-weight: 600;
   font-size: clamp(14px, 1.66vh, 18px);
   color: #b6d5ff;
@@ -372,71 +357,6 @@ nav {
   align-items: center;
   letter-spacing: 0.005em;
   gap: 5px;
-}
-.meta svg {
-  height: 1em;
-  width: 1em;
-  color: var(--aqua);
-  stroke-width: 2.6;
-}
-.meta svg:last-child {
-  margin-left: 0.46em;
-}
-.cover {
-  display: grid;
-  place-items: center;
-  position: relative;
-  overflow: hidden;
-  flex: none;
-  width: clamp(54px, 7vh, 76px);
-  aspect-ratio: 1;
-  border-radius: 20%;
-  box-shadow:
-    inset 0 0 0 1.5px #b5eeff80,
-    0 3px 6px #010a3666;
-  background-size: 330% auto;
-  background-position: 97% 34%;
-}
-.cover.album0 {
-  background-image: url(/art/winter.webp);
-}
-.cover.album1 {
-  background-image: url(/art/summer.webp);
-  background-position: 7% 56%;
-}
-.cover.album2 {
-  background-image: url(/art/spring.webp);
-  background-position: 92% 19%;
-  filter: hue-rotate(-30deg);
-}
-.cover svg {
-  width: 60%;
-  height: 60%;
-  color: white;
-  padding: 11%;
-  background: #001c47b0;
-  border-radius: 50%;
-}
-.trackpick .chev {
-  margin-left: auto;
-}
-.chev {
-  width: 19px;
-  height: 19px;
-  color: #afd4ff;
-  stroke-width: 3;
-}
-.divider {
-  align-self: center;
-  width: 1px;
-  height: 48%;
-  background: #6299d891;
-}
-.diffpick {
-  width: 32%;
-  font-size: clamp(18px, 2.3vh, 24px);
-  gap: 0.55em;
-  font-weight: 900;
 }
 .bars {
   display: inline-flex;
@@ -743,7 +663,6 @@ nav {
   background-color: #15588b80;
 }
 .pick > svg:last-child,
-.songselect > svg,
 .setting > svg:last-child {
   margin-left: auto;
   color: var(--aqua);
@@ -752,33 +671,15 @@ nav {
   color: #bbd5ff;
   font-size: 14px;
 }
-.pick.row {
-  padding: 11px;
-  gap: 0;
-}
-.pick .cover {
-  width: 56px;
-}
-.pick .trackinfo {
+.pick .itemInfo {
   gap: 6px;
   flex: 1;
 }
-.pick .trackinfo strong {
+.pick .itemInfo strong {
   font-size: 20px;
   max-width: 100%;
   text-overflow: ellipsis;
   overflow: hidden;
-}
-.pick .trackinfo .meta {
-  font-size: 14px;
-}
-.preview {
-  flex: none;
-}
-.songselect {
-  flex: 1;
-  min-height: 55px;
-  padding-right: 7px;
 }
 .themes,
 .two,
@@ -912,16 +813,9 @@ nav {
   margin-top: 14px;
 }
 .record .pick,
-.pick.track,
+.pick.match,
 .ranks .pick {
   padding: 11px 14px;
-}
-.medal {
-  color: #ffe359;
-  text-shadow:
-    0 3px #ac510b,
-    0 0 15px #ffc43552;
-  font: italic 1000 30px Arial;
 }
 .action {
   font-size: 19px;
@@ -1030,17 +924,10 @@ nav {
   background: #466eab5e;
   font-size: 15px;
 }
-.track {
+.match {
   font-size: 15px;
   gap: 8px;
   margin-bottom: 9px;
-}
-.track .cover {
-  width: 47px;
-  margin-right: 3px;
-}
-.track .trackinfo strong {
-  font-size: 18px;
 }
 .member {
   font-size: 16px;
@@ -1133,9 +1020,6 @@ nav {
   align-items: center;
   justify-content: center;
   margin: 18px 0 25px;
-}
-.gradeRow .medal {
-  font-size: 53px;
 }
 .gradeRow b {
   font-size: 42px;
@@ -1403,36 +1287,11 @@ kbd {
     height: clamp(65px, 18.5vw, 80px);
     border-width: 1.5px;
   }
-  .cover {
-    width: clamp(43px, 12.5vw, 59px);
-  }
-  .trackpick {
-    gap: 2.2vw;
-    padding: 0 2.2vw;
-  }
-  .trackinfo {
+  .itemInfo {
     gap: 5px;
   }
-  .trackinfo strong {
+  .itemInfo strong {
     font-size: clamp(16px, 4.66vw, 21px);
-  }
-  .meta,
-  .track .trackinfo .meta {
-    font-size: clamp(12px, 3.25vw, 15px);
-    letter-spacing: 0;
-    gap: 3px;
-  }
-  .meta svg:last-child {
-    margin-left: 0.22em;
-  }
-  .diffpick {
-    font-size: clamp(15px, 4.27vw, 20px);
-    gap: 1.5vw;
-    padding: 0;
-  }
-  .chev {
-    width: 15px;
-    height: 15px;
   }
   .bars {
     gap: 2px;
@@ -1460,7 +1319,7 @@ kbd {
   .title {
     margin-bottom: 16px;
   }
-  .track {
+  .match {
     padding: 10px !important;
   }
   .setting {
@@ -1470,11 +1329,8 @@ kbd {
     font-size: 15px;
     padding: 10px;
   }
-  .pick .trackinfo strong {
+  .pick .itemInfo strong {
     font-size: 17px;
-  }
-  .pick .trackinfo .meta {
-    font-size: 13px;
   }
   .pick small {
     font-size: 13px;
@@ -1492,12 +1348,6 @@ kbd {
   .modal {
     padding: 15px;
   }
-  .trackpick .chev {
-    display: none;
-  }
-  .diffpick {
-    width: 33%;
-  }
   .wordmark {
     margin-bottom: 10vh;
   }
@@ -1507,10 +1357,7 @@ kbd {
   .title h2 {
     font-size: 20px;
   }
-  .pick.track .cover {
-    display: none;
-  }
-  .pick .trackinfo strong {
+  .pick .itemInfo strong {
     font-size: 16px;
   }
   .roomKey button:first-child {
@@ -1550,11 +1397,8 @@ kbd {
   .mainPanel {
     gap: 14px;
   }
-  .trackinfo strong {
+  .itemInfo strong {
     font-size: 19px;
-  }
-  .cover {
-    width: 48px;
   }
   .help {
     font-size: 15px;
@@ -1587,32 +1431,16 @@ kbd {
     padding: 0 12px;
     gap: 5px;
   }
-  .trackpick,
-  .diffpick {
-    padding: 0 9px;
-    gap: 8px;
-  }
   .chooser {
     height: 57px;
     border-radius: 13px;
     border-width: 1.5px;
   }
-  .cover {
-    width: 41px;
-  }
-  .trackinfo {
+  .itemInfo {
     gap: 4px;
   }
-  .trackinfo strong {
+  .itemInfo strong {
     font-size: 16px;
-  }
-  .meta {
-    font-size: 12px;
-    gap: 3px;
-  }
-  .diffpick {
-    font-size: 15px;
-    gap: 4px;
   }
   .gamebtn {
     height: 53px;
@@ -1675,9 +1503,6 @@ kbd {
   .home {
     padding: 0;
   }
-  .trackpick .chev {
-    display: none;
-  }
   .app {
     --tool: 34px;
   }
@@ -1721,13 +1546,6 @@ kbd {
   .member span {
     font-size: 12px;
   }
-  .trackpick {
-    padding-right: 1.55vw;
-    gap: 1.78vw;
-  }
-  .mainPanel .meta {
-    gap: 2px;
-  }
 }
 @media (max-height: 580px) and (orientation: portrait) {
   .home {
@@ -1750,5 +1568,118 @@ kbd {
   * {
     animation: none !important;
     transition: none !important;
+  }
+}
+.levels.chooser {
+  height: clamp(54px, 8.7vh, 82px);
+  padding: 6px;
+  gap: 4px;
+}
+.levels button {
+  flex: 1;
+  font-size: clamp(16px, min(2.4vh, 4.6vw), 24px);
+  color: #c0d9ff;
+  border-radius: clamp(10px, 1.6vh, 17px);
+  gap: 0.52em;
+}
+.levels button[aria-pressed='true'] {
+  background: linear-gradient(#267ed5, #174ca2);
+  color: #fff;
+  box-shadow:
+    inset 0 0 0 1.5px #71e8ff,
+    inset 0 3px #ffffff47,
+    0 3px 3px #020b4199;
+  text-shadow: 0 2px 2px #012b71;
+}
+.running .sky:before {
+  background: linear-gradient(#08133326, #10235512 43%, #05164445 69%, #02123e88);
+}
+.running .sky.pane {
+  background-size: 100% 100%;
+}
+.pause:not(.quit) {
+  left: 8px;
+  top: calc(env(safe-area-inset-top) + clamp(5px, 1.15vh, 16px));
+  width: clamp(32px, 5.2vh, 48px);
+  height: clamp(32px, 5.2vh, 48px);
+  transform: none;
+}
+.pause:not(.quit):not(:disabled):active {
+  transform: scale(0.93);
+}
+.pause.multi:not(.quit) {
+  left: 5px;
+  top: 27%;
+  width: 32px;
+  height: 32px;
+}
+.network .game {
+  --strip: 58px;
+  top: calc(env(safe-area-inset-top) + var(--strip));
+  height: calc(100% - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--strip));
+}
+.live b {
+  color: #ff8496;
+  line-height: 1.2;
+  font-size: 0.9em;
+}
+.pick.match span {
+  margin-right: auto;
+}
+.gradeRow b {
+  color: var(--gold);
+  font-size: clamp(30px, 8vw, 43px);
+  text-shadow: 0 3px 0 #71371b;
+}
+.ranks strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.ranks .itemInfo {
+  flex: 1;
+}
+.shortcut svg {
+  color: var(--aqua);
+}
+.demo img {
+  top: -8px;
+  width: 82px;
+  rotate: 0deg;
+}
+.demo span {
+  width: 54%;
+  height: 3px;
+  top: 78%;
+  background: #fffc9e;
+  box-shadow: 0 0 12px 2px #ffc020;
+}
+@media (max-width: 600px) {
+  .levels.chooser {
+    height: clamp(56px, 15.5vw, 69px);
+    padding: 5px;
+  }
+  .levels button {
+    border-radius: 11px;
+  }
+  .pause:not(.quit) {
+    width: clamp(30px, 8.65vw, 40px);
+    height: clamp(30px, 8.65vw, 40px);
+    left: 7px;
+    top: calc(env(safe-area-inset-top) + 3.65vw);
+  }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  .network .game {
+    --strip: 35px;
+  }
+  .levels.chooser {
+    height: 49px;
+    padding: 4px;
+  }
+  .pause:not(.quit) {
+    top: 5px;
+    width: 28px;
+    height: 28px;
   }
 }

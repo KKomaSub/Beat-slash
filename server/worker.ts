@@ -1,21 +1,35 @@
 import { DurableObject } from 'cloudflare:workers';
-import { chart, lengthOf, tally, accuracy } from '../app/rules';
+import { deadline, complete, initial } from '../app/rules';
+import { resolve, expire } from '../app/board';
 import type { Participant, Lobby } from '../app/rules';
 
 type Env = { ROOMS: DurableObjectNamespace<BeatRoom> };
-type Player = Participant & { key: string; marks: string; off: number };
+type Player = Participant & { key: string; off: number; resumeUntil: number };
 type Room = Omit<Lobby, 'now' | 'me' | 'players'> & { players: Player[] };
 type Tag = { code: string; create: boolean; id?: string; stamp: number; count: number };
 const validIndex = (x: unknown): x is number =>
   typeof x === 'number' && Number.isInteger(x) && x >= 0 && x < 3;
-const empty = { ready: false, left: false, score: 0, acc: 0, best: 0, done: false, marks: '', off: 0 };
+const fresh = (diff: number) => ({
+  ready: false,
+  left: false,
+  off: 0,
+  resumeUntil: 0,
+  ...initial(diff),
+});
 const send = (ws: WebSocket, v: unknown) => {
   if (ws.readyState === 1) ws.send(JSON.stringify(v));
 };
-const end = (room: Room) => room.start + lengthOf(room.song) * 1000;
+const ROOM = 'survival-v2';
+const GRACE = 1800;
 function update(r: Room, now: number) {
-  for (const p of r.players) if (p.off && now - p.off > 12500) p.left = true;
-  if (r.start && (now > end(r) + 8000 || r.players.every((p) => p.done || p.left))) r.finished = true;
+  for (const p of r.players) {
+    if (p.off && now - p.off >= 12500) p.left = true;
+    // Keep time moving when a phone sleeps. Delayed packets get a short
+    // grace period, but a silent device cannot keep a whole room waiting.
+    if (r.start && !r.finished && !p.left && !p.off && now >= p.resumeUntil)
+      expire(p, r.diff, now - r.start - GRACE);
+  }
+  if (r.start && complete(r.players)) r.finished = true;
   if (!r.start) r.players = r.players.filter((p) => !p.left);
   if (!r.players.some((p) => p.id === r.host && !p.left))
     r.host = r.players.find((p) => !p.left)?.id || '';
@@ -37,24 +51,28 @@ export class BeatRoom extends DurableObject<Env> {
     return new Response(null, { status: 101, webSocket: client });
   }
   publish(r: Room) {
-    this.ctx.storage.kv.put('game', r);
-    const players = r.players.map(({ key, marks, off, ...p }) => ({ ...p, online: !off }));
+    this.ctx.storage.kv.put(ROOM, r);
+    const players = r.players.map(({ key, off, resumeUntil, ...p }) => ({ ...p, online: !off }));
     for (const ws of this.ctx.getWebSockets()) {
       const a = ws.deserializeAttachment() as Tag;
       if (a.id && r.players.some((p) => p.id === a.id))
         send(ws, { ...r, players, now: Date.now(), me: a.id });
     }
     const times = r.players.filter((p) => p.off && !p.left).map((p) => p.off + 12501);
-    if (r.start && !r.finished) times.push(end(r) + 8001);
+    if (r.start && !r.finished)
+      for (const p of r.players) {
+        if (!p.left && p.hearts > 0 && !p.off)
+          times.push(Math.max(p.resumeUntil + 5, r.start + deadline(p, r.diff) + GRACE + 10));
+      }
     if (times.length) this.ctx.waitUntil(this.ctx.storage.setAlarm(Math.min(...times)));
     else if (!r.host) this.ctx.waitUntil(this.ctx.storage.setAlarm(Date.now() + 15000));
   }
   alarm() {
-    const r = this.ctx.storage.kv.get<Room>('game');
+    const r = this.ctx.storage.kv.get<Room>(ROOM);
     if (!r) return;
     update(r, Date.now());
     if (!r.host) {
-      this.ctx.storage.kv.delete('game');
+      this.ctx.storage.kv.delete(ROOM);
       return;
     }
     this.publish(r);
@@ -79,22 +97,23 @@ export class BeatRoom extends DurableObject<Env> {
       return;
     }
     if (!m || typeof m !== 'object') return;
-    if (m.op === 'clock' && Number.isFinite(m.t)) return send(ws, { t: m.t, now });
-    let r = this.ctx.storage.kv.get<Room>('game');
+    if (m.op === 'clock' && Number.isFinite(m.t) && a.id) return send(ws, { t: m.t, now });
+    let r = this.ctx.storage.kv.get<Room>(ROOM);
     if (r) update(r, now);
     if (m.op === 'enter' && !a.id) {
+      if (m.v !== 2) return fail('새로고침 후 다시 입장하세요', true);
       if (!/^[a-f0-9-]{36}$/.test(m.key) || typeof m.name !== 'string')
         return fail('접속을 다시 시도하세요', true);
       if (a.create) {
         if (r?.host) return fail('방을 다시 만들어 주세요', true);
-        if (!validIndex(m.song) || !validIndex(m.diff)) return fail('곡을 선택하세요', true);
+        if (!validIndex(m.diff)) return fail('난이도를 확인하세요', true);
         r = {
           code: a.code,
           host: '',
           round: 1,
           start: 0,
           players: [],
-          song: m.song,
+
           diff: m.diff,
           finished: false,
         };
@@ -109,6 +128,7 @@ export class BeatRoom extends DurableObject<Env> {
           }
         }
         p.off = 0;
+        p.resumeUntil = now + 700;
       } else {
         if (r.start) return fail('이미 시작한 대결입니다', true);
         if (r.players.length >= 4) return fail('방이 가득 찼습니다', true);
@@ -120,7 +140,7 @@ export class BeatRoom extends DurableObject<Env> {
         let nick = name,
           i = 2;
         while (r.players.some((x) => x.name === nick)) nick = name.slice(0, 8) + i++;
-        p = { ...empty, name: nick, key: m.key, id: crypto.randomUUID().slice(0, 8) };
+        p = { ...fresh(r.diff), name: nick, key: m.key, id: crypto.randomUUID().slice(0, 8) };
         r.players.push(p);
         if (!r.host) r.host = p.id;
       }
@@ -142,35 +162,34 @@ export class BeatRoom extends DurableObject<Env> {
     else if (m.op === 'start' && host && !r.start) {
       if (r.players.length < 2 || r.players.some((u) => u.off || !u.ready))
         return fail('모두 준비되면 시작할 수 있어요');
-      r.start = now + 3700;
-    } else if (m.op === 'play' && r.start && !r.finished && !p.done) {
-      if (typeof m.marks !== 'string' || !/^[0123]*$/.test(m.marks) || !m.marks.startsWith(p.marks))
-        return;
-      const notes = chart(r.song, r.diff);
-      if (
-        m.marks.length > notes.length ||
-        (notes[m.marks.length - 1]?.t ?? 0) * 1000 > now - r.start + 750
-      )
-        return;
-      const s = tally(m.marks);
-      p.marks = m.marks;
-      p.score = s.score;
-      p.best = s.best;
-      p.acc = accuracy(s);
-      p.done = !!m.final && p.marks.length === notes.length && now >= end(r) - 650;
+      r.start = now + 2400;
+    } else if (m.op === 'input' && r.start && !r.finished && p.hearts > 0) {
+      if (!Array.isArray(m.events) || m.events.length > 20) return;
+      let changed = false;
+      for (const event of m.events) {
+        if (
+          !event ||
+          !Number.isSafeInteger(event.at) ||
+          event.at > now - r.start + 350 ||
+          event.at < now - r.start - 13700
+        )
+          continue;
+        if (resolve(p, r.diff, event)) changed = true;
+      }
+      if (!changed) return;
       update(r, now);
     } else if (m.op === 'again' && host && r.finished) {
       r.round++;
       r.start = 0;
       r.finished = false;
-      r.players = r.players.filter((u) => !u.left && !u.off).map((u) => ({ ...u, ...empty }));
+      r.players = r.players.filter((u) => !u.left && !u.off).map((u) => ({ ...u, ...fresh(r!.diff) }));
     } else return;
     this.publish(r);
   }
   gone(ws: WebSocket) {
     const id = ws.deserializeAttachment()?.id;
     if (!id) return;
-    const r = this.ctx.storage.kv.get<Room>('game'),
+    const r = this.ctx.storage.kv.get<Room>(ROOM),
       p = r?.players.find((x) => x.id === id);
     if (!r || !p || p.left || p.off) return;
     p.off = Date.now();

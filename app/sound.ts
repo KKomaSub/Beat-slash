@@ -1,176 +1,145 @@
-import { tracks } from './rules';
-export type Options = {
-  music: number;
-  fx: number;
-  mute: boolean;
-  vibrate: boolean;
-  motion: boolean;
-  lite: boolean;
-  offset: number;
-};
-export const defaults: Options = {
-  music: 72,
-  fx: 73,
-  mute: false,
-  vibrate: true,
-  motion: true,
-  lite: false,
-  offset: 0,
-};
-const clamp = (v: number) => Math.max(0, Math.min(100, v));
+export type Options = { fx: number; mute: boolean; vibrate: boolean; motion: boolean; lite: boolean };
+export const defaults: Options = { fx: 80, mute: false, vibrate: true, motion: true, lite: false };
+type FX = 'slash' | 'perfect' | 'hurt' | 'fall' | 'shield' | 'bolt' | 'ui' | 'death' | 'wave';
+const TAU = 2 * Math.PI;
 class Sound {
-  ctx!: AudioContext;
-  music!: GainNode;
-  fx!: GainNode;
-  song?: AudioBuffer;
-  index = -1;
-  task?: Promise<AudioBuffer>;
-  loading = -1;
-  private playing?: AudioBufferSourceNode;
-  private clips: AudioBuffer[] = [];
-  private recent = 0;
+  private ctx?: AudioContext;
+  private master?: GainNode;
+  private clips = new Map<FX, AudioBuffer>();
+  private recent = -1;
+  private lastVibe = 0;
   prefs = defaults;
-  async unlock() {
-    if (!this.ctx) {
-      this.ctx = new AudioContext({ latencyHint: 'interactive' });
-      this.music = this.ctx.createGain();
-      this.fx = this.ctx.createGain();
-      this.music.connect(this.ctx.destination);
-      this.fx.connect(this.ctx.destination);
-      this.set(this.prefs);
-      for (let v = 0; v < 7; v++) this.clips.push(this.create(v));
-    }
-    if (this.ctx.state !== 'running') await this.ctx.resume();
-  }
-  set(options: Options) {
-    this.prefs = options;
-    if (!this.ctx) return;
-    this.music.gain.setTargetAtTime(
-      options.mute ? 0 : clamp(options.music) / 128,
-      this.ctx.currentTime,
-      0.008,
-    );
-    this.fx.gain.setTargetAtTime(
-      options.mute ? 0 : clamp(options.fx) / 115,
-      this.ctx.currentTime,
-      0.008,
-    );
-  }
-  async load(song: number) {
-    if (!this.ctx) await this.unlock();
-    if (this.index === song && this.song) return this.song;
-    if (this.loading === song && this.task) return this.task;
-    const task = fetch('/audio/' + tracks[song].file + '.mp3', { cache: 'force-cache' })
-      .then((r) => {
-        if (!r.ok) throw Error('audio');
-        return r.arrayBuffer();
-      })
-      .then((b) => this.ctx.decodeAudioData(b));
-    this.loading = song;
-    this.task = task;
+  unlock() {
     try {
-      const buf = await task;
-      if (this.task === task) {
-        this.song = buf;
-        this.index = song;
+      if (!this.ctx) {
+        const AC = window.AudioContext;
+        if (!AC) return;
+        const c = (this.ctx = new AC({ latencyHint: 'interactive' }));
+        this.master = c.createGain();
+        this.master.connect(c.destination);
+        this.set(this.prefs);
+        for (const key of [
+          'slash',
+          'perfect',
+          'hurt',
+          'shield',
+          'bolt',
+          'ui',
+          'wave',
+          'death',
+          'fall',
+        ] as FX[]) {
+          this.clips.set(key, this.synthesize(c, key));
+        }
       }
-      return buf;
-    } finally {
-      if (this.task === task) this.loading = -1;
-    }
+      if (this.ctx.state === 'suspended') void this.ctx.resume().catch(() => {});
+    } catch {} // Controls and gameplay continue if audio output is unavailable.
   }
-  private create(kind: number) {
-    const len = kind === 4 ? 0.09 : kind === 5 ? 0.15 : 0.27;
-    const s = this.ctx.sampleRate,
-      b = this.ctx.createBuffer(1, Math.floor(s * len), s),
-      ch = b.getChannelData(0);
-    let last = 0;
-    for (let i = 0; i < ch.length; i++) {
-      const t = i / s,
-        twopi = 2 * Math.PI,
-        noise = 2 * Math.random() - 1;
-      const high = noise - last;
-      last = 0.75 * last + 0.25 * noise;
-      if (kind <= 3) {
-        const thud =
-          0.5 * Math.sin(twopi * (83 * t + 2.2 * (1 - Math.exp(-85 * t)))) * Math.exp(-32 * t);
-        const slash = high * (0.16 + 0.2 * Math.sin(20 * t)) * Math.exp(-23 * t);
-        const ring =
-          0.17 * Math.sin(1046 * twopi * t + 0.63 * Math.sin(2092 * twopi * t)) * Math.exp(-17 * t) +
-          0.08 * Math.sin(1568 * twopi * t) * Math.exp(-14 * t);
-        ch[i] =
-          (kind
-            ? slash + thud + (kind / 3) * ring
-            : (0.35 * Math.sin(twopi * (165 * t - 188 * t * t)) + slash) * Math.exp(-17 * t)) *
-          (1 - Math.exp(-2100 * t));
-      } else if (kind === 6) ch[i] = high * 0.092 * Math.sin((Math.PI * t) / len) ** 2;
-      else
-        ch[i] =
-          0.29 *
-          Math.sin(twopi * t * (kind === 4 ? 820 : 1318)) *
-          (1 - Math.exp(-1200 * t)) *
-          Math.exp(-35 * t);
+  set(o: Options) {
+    this.prefs = o;
+    if (this.master && this.ctx)
+      this.master.gain.setTargetAtTime(o.mute ? 0 : o.fx / 114, this.ctx.currentTime, 0.008);
+  }
+  private synthesize(c: AudioContext, key: FX) {
+    const len = {
+      ui: 0.074,
+      bolt: 0.55,
+      shield: 0.38,
+      death: 0.66,
+      slash: 0.26,
+      perfect: 0.34,
+      fall: 0.18,
+      wave: 0.38,
+      hurt: 0.32,
+    }[key];
+    const b = c.createBuffer(1, Math.round(c.sampleRate * len), c.sampleRate),
+      out = b.getChannelData(0);
+    let z = 0;
+    for (let i = 0; i < out.length; i++) {
+      const t = i / c.sampleRate,
+        p = t / len,
+        x = Math.random() * 2 - 1;
+      const high = x - z;
+      z += 0.21 * high;
+      const thud = Math.sin(TAU * (74 * t + 2.83 * (1 - Math.exp(-70 * t)))) * Math.exp(-24 * t);
+      const ring = (f: number) =>
+        Math.sin(TAU * f * t + 0.54 * Math.sin(TAU * 2.01 * f * t)) * Math.exp(-12 * t);
+      const hiss = high * (0.35 + Math.sin(Math.PI * Math.min(1, p * 3))) * Math.exp(-17 * t);
+      let v = 0;
+      switch (key) {
+        case 'slash':
+        case 'perfect':
+          v =
+            0.64 * thud + 0.45 * hiss + 0.17 * ring(1610) + (key === 'perfect' ? 0.21 * ring(2450) : 0);
+          break;
+        case 'hurt':
+          v = (0.53 * Math.sin(TAU * (186 * t - 239 * t * t)) + 0.3 * z) * Math.exp(-9 * t) + 0.4 * thud;
+          break;
+        case 'death':
+          v = (0.38 * Math.sin(TAU * (175 * t - 111 * t * t)) + 0.36 * z) * Math.exp(-3 * t);
+          break;
+        case 'shield':
+          v = 0.37 * ring(740) + 0.22 * ring(1480) + 0.4 * thud;
+          break;
+        case 'bolt':
+          v = (0.6 * z + 0.16 * x) * Math.exp(-4 * t) + 0.6 * thud + 0.2 * ring(3010);
+          break;
+        case 'fall':
+          v = (0.25 * z + 0.06 * x) * Math.sin(Math.PI * p);
+          break;
+        case 'wave':
+          v = 0.18 * ring(520) + 0.18 * ring(1040) + 0.23 * thud;
+          break;
+        case 'ui':
+          v = 0.19 * Math.sin(t * TAU * 850) * Math.exp(-44 * t);
+          break;
+      }
+      out[i] = v * Math.min(1, t * 950, (len - t) * 85);
     }
     return b;
   }
-  hit(g: number, lane = 0, when = 0) {
-    if (!this.ctx) return;
-    const s = this.ctx.createBufferSource(),
-      now = this.ctx.currentTime;
-    s.buffer = this.clips[g];
-    s.playbackRate.value = (g === 6 ? 0.9 : 1) + lane * 0.028;
-    const vol = this.ctx.createGain();
-    vol.gain.value = g <= 3 && now - this.recent < 0.04 ? 0.41 : 0.79;
-    s.connect(vol);
-    vol.connect(this.fx);
-    s.start(now + when);
-    if (g <= 3) this.recent = now;
-    if (
-      g > 0 &&
-      g <= 3 &&
-      this.prefs.vibrate &&
-      'vibrate' in navigator &&
-      performance.now() - this.lastVibe > 55
-    ) {
-      navigator.vibrate(g === 3 ? 15 : 9);
+  play(key: FX, pitch = 1) {
+    const c = this.ctx;
+    if (!c || !this.master || this.prefs.mute || !this.prefs.fx) return;
+    const src = c.createBufferSource(),
+      v = c.createGain();
+    src.buffer = this.clips.get(key) ?? null;
+    src.playbackRate.value = pitch;
+    v.gain.value = c.currentTime - this.recent < 0.037 ? 0.29 : 0.92;
+    src.connect(v);
+    v.connect(this.master);
+    src.start();
+    if (key !== 'ui') this.recent = c.currentTime;
+  }
+  vibration(ms: number) {
+    if (!this.prefs.vibrate || !navigator.vibrate || performance.now() - this.lastVibe < 55) return;
+    try {
+      navigator.vibrate(ms);
       this.lastVibe = performance.now();
-    }
-  }
-  lastVibe = 0;
-  get latency() {
-    return Math.min(0.3, this.ctx.outputLatency || 0);
-  }
-  stop() {
-    if (this.playing) {
-      this.playing.onended = null;
-      try {
-        this.playing.stop();
-      } catch {}
-      this.playing = undefined;
-    }
-  }
-  play(buf: AudioBuffer, position: number, duration?: number, onend?: () => void) {
-    this.stop();
-    const s = this.ctx.createBufferSource();
-    s.buffer = buf;
-    s.connect(this.music);
-    const contextTime = this.ctx.currentTime;
-    const start = contextTime - position - this.latency;
-    s.start(Math.max(contextTime, start), Math.max(0, contextTime - start), duration);
-    s.onended = onend || null;
-    this.playing = s;
-    return start + this.latency;
+    } catch {}
   }
 }
 export const audio = new Sound();
-export let gifts: HTMLImageElement[] = [];
-export async function initGifts() {
-  if (gifts.length === 4 && gifts.every((g) => g.complete && g.naturalWidth)) return;
-  const a = Array.from({ length: 4 }, (_, i) => {
-    const g = new Image();
-    g.src = '/art/gift' + i + '.webp';
-    return g;
-  });
-  await Promise.all(a.map((g) => g.decode()));
-  gifts = a;
+export const art = { hero: null as HTMLImageElement | null, monsters: [] as HTMLImageElement[] };
+const requests = new Map<string, Promise<HTMLImageElement>>();
+function load(name: string) {
+  let p = requests.get(name);
+  if (!p) {
+    const img = new Image();
+    img.src = '/art/' + name + '.webp';
+    p = img
+      .decode()
+      .then(() => img)
+      .catch((e) => {
+        requests.delete(name);
+        throw e;
+      });
+    requests.set(name, p);
+  }
+  return p;
+}
+export async function initArt(theme: number) {
+  const [hero, monster] = await Promise.all([load('knight'), load('slime' + theme)]);
+  art.hero = hero;
+  art.monsters[theme] = monster;
 }

@@ -1,8 +1,3 @@
-export const tracks = [
-  { file: 'jingle', name: 'Jingle Rush', bpm: 128, bars: 32, style: '크리스마스 팝' },
-  { file: 'moon', name: 'Moon Lagoon', bpm: 108, bars: 20, style: '트로피컬 팝' },
-  { file: 'neon', name: 'Neon Drive', bpm: 152, bars: 32, style: '일렉트로' },
-];
 export const levels = ['쉬움', '보통', '어려움'];
 export const seasons = ['winter', 'spring', 'summer', 'fall'];
 export const titles = ['크리스마스', '벚꽃 호수', '여름 해변', '단풍 숲'];
@@ -14,97 +9,76 @@ export function southern(tz: string) {
 export function season(month: number, south: boolean) {
   return (Math.floor((month % 12) / 3) + (south ? 2 : 0)) % 4;
 }
-export function lengthOf(song: number) {
-  const s = tracks[song];
-  return (s.bars * 240) / s.bpm;
+
+export const LIFE = 3;
+export const GUARD = 5;
+export const BOLT = 10;
+export const WAVE = 10;
+export const wave = (n: number) => Math.floor(n / WAVE) + 1;
+export const hp = (n: number) => (n % WAVE === 8 ? 2 : 1);
+export const boss = (n: number) => n % WAVE >= 8;
+export const nextEnemy = (n: number) => n + hp(n);
+export const opening = [2450, 2130, 1810];
+export type Action = 'slash' | 'shield' | 'bolt' | 'miss';
+export type Input = { n: number; at: number; kind: Action };
+export type Grade = 'perfect' | 'good' | 'early' | 'miss' | 'shield' | 'bolt';
+export type Stats = {
+  n: number;
+  due: number;
+  hearts: number;
+  score: number;
+  best: number;
+  combo: number;
+  kills: number;
+  perfect: number;
+  guard: number;
+  bolt: number;
+  death: number;
+  last: number;
+  grade: Grade | null;
+};
+export function initial(diff: number): Stats {
+  return {
+    n: 0,
+    due: opening[diff],
+    hearts: LIFE,
+    score: 0,
+    best: 0,
+    combo: 0,
+    kills: 0,
+    perfect: 0,
+    guard: 0,
+    bolt: 0,
+    death: 0,
+    last: -1000,
+    grade: null,
+  };
 }
-export function duration(seconds: number) {
-  const s = Math.round(seconds);
-  return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+// Durations are in milliseconds on a shared, monotonic game clock. A new wave
+// shortens the drop interval. The last two swings belong to a single boss.
+const pattern = [1.32, 1, 1, 0.89, 0.89, 1.14, 1, 0.86, 1.2, 0.92];
+const startGap = [1220, 990, 795],
+  floor = [660, 495, 375],
+  step = [53, 48, 39];
+export function gap(n: number, diff: number) {
+  const w = wave(n);
+  const d = Math.max(floor[diff], startGap[diff] - (w - 1) * step[diff]);
+  return Math.round(d * (w > 1 ? pattern[n % WAVE] : n === 8 ? 1.16 : n === 9 ? 0.93 : 1));
 }
-export type Note = { t: number; lane: number };
-export const windows = [0.215, 0.176, 0.143];
-export function chart(song: number, diff: number) {
-  const { bars, bpm } = tracks[song],
-    beat = 60 / bpm,
-    notes: Note[] = [];
-  const routes = [
-    [1, 2, 3, 2, 1, 0, 1, 2],
-    [0, 1, 2, 3, 3, 2, 1, 0],
-    [2, 1, 2, 3, 1, 0, 2, 1],
-    [1, 0, 1, 2, 3, 2, 0, 1],
-    [3, 2, 1, 0, 1, 0, 1, 2],
-    [0, 2, 1, 3, 2, 0, 2, 1],
-  ];
-  let index = 0;
-  for (let bar = 0; bar < bars; bar++) {
-    const peak = (bar >= 8 && bar < 16) || bar >= bars - 8;
-    const phrase = routes[(song * 2 + Math.floor(bar / 2)) % routes.length];
-    for (let i = 0; i < 8; i++) {
-      const b = 4 * bar + i / 2;
-      if (b < 2 || b > bars * 4 - 1) continue;
-      if (diff === 0 && i % 4 !== 0 && !(peak && i === 6)) continue;
-      if (diff === 1 && i % 2 !== 0 && !(bar >= 4 && ((peak && i === 5) || (bar % 4 === 3 && i === 3))))
-        continue;
-      if (diff === 2 && i % 2 !== 0 && !((peak && i !== 1) || i === 3 || (bar % 2 && i === 7))) continue;
-      let lane = phrase[index++ % 8];
-      const last = notes.at(-1);
-      if (last && last.lane === lane && b * beat - last.t < 0.35) lane = (lane + 1) % 4;
-      const pair =
-        bar > 1 &&
-        i === (diff === 1 ? 4 : 0) &&
-        ((diff === 1 && bar % 4 === 3) || (diff === 2 && bar % 2 === 1));
-      if (pair) lane = Math.min(2, lane);
-      notes.push({ t: b * beat, lane });
-      if (pair) notes.push({ t: b * beat, lane: lane + 1 });
-    }
-  }
-  return notes;
+export function tolerance(n: number, diff: number) {
+  return Math.round(Math.min([305, 240, 184][diff], gap(n, diff) * 0.294, gap(n + 1, diff) * 0.287));
 }
-export const initial = () => ({ score: 0, combo: 0, best: 0, hit: [0, 0, 0, 0] });
-export type Stats = ReturnType<typeof initial>;
-export function award(s: Stats, g: number) {
-  s.hit[g]++;
-  s.combo = g ? s.combo + 1 : 0;
-  s.best = Math.max(s.best, s.combo);
-  s.score += [0, 420, 730, 1000][g] + (g ? Math.min(50, s.combo - 1) * 4 : 0);
-}
-export function tally(marks: string) {
-  const s = initial();
-  for (const m of marks) award(s, +m);
-  return s;
-}
-export function accuracy(s: Stats) {
-  return (
-    Math.round(
-      (1000 * (s.hit[3] + 0.75 * s.hit[2] + 0.4 * s.hit[1])) /
-        Math.max(
-          1,
-          s.hit.reduce((a, b) => a + b, 0),
-        ),
-    ) / 10
-  );
-}
-export function grade(diff: number, offset: number) {
-  const err = Math.abs(offset);
-  return err > windows[diff]
-    ? 0
-    : err <= [0.084, 0.066, 0.052][diff]
-      ? 3
-      : err <= [0.148, 0.119, 0.097][diff]
-        ? 2
-        : 1;
-}
-export type Participant = {
+export const deadline = (s: Stats, diff: number) => s.due + tolerance(s.n, diff);
+export const inReach = (s: Stats, diff: number, t: number) =>
+  s.hearts > 0 && Math.abs(t - s.due) <= tolerance(s.n, diff);
+export const eliminated = (p: Participant) => p.left || p.hearts === 0;
+export const complete = (players: Participant[]) => players.length > 0 && players.every(eliminated);
+export type Participant = Stats & {
   online?: boolean;
   id: string;
   name: string;
   ready: boolean;
   left: boolean;
-  done: boolean;
-  score: number;
-  best: number;
-  acc: number;
 };
 export type Lobby = {
   code: string;
@@ -114,7 +88,23 @@ export type Lobby = {
   round: number;
   start: number;
   players: Participant[];
-  song: number;
   diff: number;
   finished: boolean;
 };
+export function ranked(a: Participant, b: Participant) {
+  const disqualified = (p: Participant) => Number(p.left && p.hearts > 0);
+  return (
+    disqualified(a) - disqualified(b) ||
+    Number(a.hearts === 0) - Number(b.hearts === 0) ||
+    b.death - a.death ||
+    b.score - a.score ||
+    b.best - a.best
+  );
+}
+export function totalTime(ms: number) {
+  const s = Math.floor(ms / 1000);
+  return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+}
+export function statPlayer(s: Stats, i: number): Participant {
+  return { ...s, id: String(i), name: 'P' + (i + 1), left: false, ready: true };
+}
