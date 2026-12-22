@@ -321,6 +321,46 @@ function monsters(
     n = nextEnemy(n);
   }
 }
+// Paint the bright cut on a transparent sprite once. Source-atop confines
+// the flash to the monster silhouette, including the curved ice and leaves.
+const slices = new Map<number, HTMLCanvasElement[]>();
+function pieces(theme: number) {
+  const cached = slices.get(theme);
+  if (cached) return cached;
+  const source = art.monsters[theme];
+  const pair = [-1, 1].map((dir) => {
+    const tile = document.createElement('canvas');
+    tile.width = source.naturalWidth;
+    tile.height = source.naturalHeight;
+    const c = tile.getContext('2d')!,
+      w = tile.width,
+      h = tile.height;
+    const x0 = w * 0.646,
+      x1 = w * 0.354,
+      edge = dir < 0 ? 0 : w;
+    c.beginPath();
+    c.moveTo(x0, 0);
+    c.lineTo(edge, 0);
+    c.lineTo(edge, h);
+    c.lineTo(x1, h);
+    c.closePath();
+    c.clip();
+    c.drawImage(source, 0, 0);
+    c.globalCompositeOperation = 'source-atop';
+    c.beginPath();
+    c.moveTo(x0, 0);
+    c.lineTo(x1, h);
+    c.strokeStyle = colors[theme];
+    c.lineWidth = w * 0.075;
+    c.stroke();
+    c.strokeStyle = white;
+    c.lineWidth = w * 0.039;
+    c.stroke();
+    return tile;
+  });
+  slices.set(theme, pair);
+  return pair;
+}
 function burst(c: C, s: Stats, diff: number, t: number, m: Layout, theme: number, lite: boolean) {
   const age = Math.max(0, t - s.last),
     g = s.grade;
@@ -361,25 +401,16 @@ function burst(c: C, s: Stats, diff: number, t: number, m: Layout, theme: number
     c.stroke();
   }
   if (!hit && g !== 'shield' && g !== 'bolt' && s.n % 10 !== 9) {
-    const img = art.monsters[theme],
+    const pair = pieces(theme),
       k = size * (boss(prev) ? 1.135 : 1),
       a = age / 460;
     c.globalAlpha = clamp(1 - a * a);
-    for (const dir of [-1, 1]) {
+    for (let i = 0; i < pair.length; i++) {
+      const dir = i === 0 ? -1 : 1;
       c.save();
-      c.translate(cx + dir * k * (0.09 + a * 0.82), y + k * (0.91 * a * a - 0.56 * a));
+      c.translate(cx + dir * k * (0.035 + a * 0.82), y + k * (0.91 * a * a - 0.56 * a));
       c.rotate(dir * a * 1.26);
-      c.beginPath();
-      c.moveTo(k * 0.18, -k * 0.55);
-      c.lineTo(dir * k * 0.68, -k * 0.55);
-      c.lineTo(dir * k * 0.68, k * 0.55);
-      c.lineTo(-k * 0.18, k * 0.55);
-      c.closePath();
-      c.clip();
-      c.drawImage(img, -k * 0.5, -k * 0.446, k, k * 0.892);
-      c.strokeStyle = white;
-      c.lineWidth = k * 0.048;
-      c.stroke();
+      c.drawImage(pair[i], -k * 0.5, -k * 0.446, k, k * 0.892);
       c.restore();
     }
   }
@@ -511,6 +542,7 @@ export class Scene {
     ratio: number,
   ) {
     this.floor = groundTile(m, theme, ratio);
+    pieces(theme);
     for (let i = 0; i < 6; i++)
       this.buttons.push(buttonSprite(i % 3, i >= 3, Math.min(130, m.r * ratio * 1.2)));
   }

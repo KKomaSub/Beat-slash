@@ -1623,7 +1623,7 @@ kbd {
   line-height: 1.2;
   font-size: 0.9em;
 }
-.pick.match span {
+.pick.match > span:first-child {
   margin-right: auto;
 }
 .gradeRow b {
